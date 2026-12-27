@@ -1,0 +1,33 @@
+name: Verify Compose and export PostgreSQL
+on:
+  push:
+    branches: [verify-compose]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build PostgreSQL with provenance
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=mode=min,version=v1 --tag kotkiko/lab-postgresql:1.0 --output type=oci,dest=/tmp/pg.tar ./postgres
+      - uses: actions/upload-artifact@v4
+        with:
+          name: postgres-oci
+          path: /tmp/pg.tar
+          compression-level: 0
+          retention-days: 3
+      - name: Test both databases and phpMyAdmin
+        run: |
+          docker compose config -q
+          docker compose up -d --build --wait --wait-timeout 180
+          docker compose ps
+          curl --retry 5 --retry-connrefused -fsS localhost:8001 > /tmp/people.html
+          for name in William Marc John 'Anna (PostgreSQL)' 'Ivan (PostgreSQL)'; do grep -F "$name" /tmp/people.html; done
+          curl --retry 5 --retry-connrefused -fsS localhost:8000 > /tmp/admin.html
+          grep -qi phpmyadmin /tmp/admin.html
